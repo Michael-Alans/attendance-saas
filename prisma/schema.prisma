@@ -1,0 +1,73 @@
+// schema.prisma
+
+// Define your database provider (PostgreSQL)
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Define the Prisma Client generator
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ===================================================
+// CORE MODELS
+// ===================================================
+
+// 1. Organization (The Client/Tenant)
+// Represents a paying entity (University, Training Center, Corporation).
+model Organization {
+  id              Int     @id @default(autoincrement())
+  name            String  @unique
+  // Stores the public IP address or CIDR range used for location check
+  approvedIPRange String? // e.g., "203.0.113.5" or "192.168.1.0/24"
+  
+  users           User[]
+  sessions        Session[]
+}
+
+// 2. User (The Host/Manager)
+// Represents the admin user who generates the PIN and views reports.
+model User {
+  id             Int    @id @default(autoincrement())
+  email          String @unique
+  passwordHash   String
+  role           String @default("MANAGER") // Simple role for MVP
+  
+  // Link to the Organization (Multi-tenant readiness)
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id])
+}
+
+// 3. Session (The Event/Lecture/Meeting)
+// The entity that represents a single active attendance period.
+model Session {
+  id             Int    @id @default(autoincrement())
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String // e.g., "Startathon Pitch Practice"
+  
+  // Dynamic PIN Logic
+  pin            String? // The 4-digit code generated for the session
+  expiresAt      DateTime? // When the 5-minute timer runs out
+  isActive       Boolean @default(false)
+
+  submissions    AttendanceRecord[]
+  
+  // Ensure only one active session per organization (for later use)
+  @@unique([organizationId, isActive]) 
+}
+
+// 4. Attendance Record (The Submission)
+// What we log when an attendee successfully checks in.
+model AttendanceRecord {
+  id             Int    @id @default(autoincrement())
+  sessionId      Int
+  session        Session @relation(fields: [sessionId], references: [id])
+  employeeId     String // The student/member ID submitted (e.g., ABU/20/0045)
+  submittedAt    DateTime @default(now())
+  
+  // Anti-Cheating Enhancement: Used to prevent a device from submitting twice
+  submissionToken String @unique 
+}
